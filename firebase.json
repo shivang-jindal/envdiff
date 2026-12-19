@@ -1,0 +1,7 @@
+﻿{
+  "hosting": {
+    "target": "envdiff",
+    "public": "site",
+    "ignore": ["firebase.json", "**/.*"]
+  }
+}
