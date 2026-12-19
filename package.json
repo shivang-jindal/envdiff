@@ -1,0 +1,33 @@
+{
+  "name": "envdiff",
+  "version": "0.1.0",
+  "description": "Why does it work on their machine? Diff, validate and mask .env files. Zero dependencies.",
+  "type": "module",
+  "bin": {
+    "envdiff": "src/cli.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test",
+    "test:watch": "node --test --watch test/"
+  },
+  "keywords": [
+    "env",
+    "dotenv",
+    "diff",
+    "configuration",
+    "cli"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivang-jindal/envdiff.git"
+  }
+}
