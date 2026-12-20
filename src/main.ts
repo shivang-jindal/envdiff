@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { HELP, parseArgs, UsageError } from "./args.ts";
+import { ConfigError, loadConfig } from "./config.ts";
 import { parseEnv } from "./parse.ts";
 import { compareExample, diffEnv } from "./diff.ts";
 import { validateEnv } from "./validate.ts";
@@ -9,6 +11,7 @@ import type { ExampleReport } from "./diff.ts";
 
 export interface MainDeps {
   readFile: (file: string) => string;
+  home: string;
   log: (line: string) => void;
   error: (line: string) => void;
 }
@@ -16,6 +19,7 @@ export interface MainDeps {
 export function main(argv: string[], overrides: Partial<MainDeps> = {}): number {
   const deps: MainDeps = {
     readFile: (file) => readFileSync(file, "utf8"),
+    home: homedir(),
     log: (line) => console.log(line),
     error: (line) => console.error(line),
     ...overrides,
@@ -38,6 +42,21 @@ export function main(argv: string[], overrides: Partial<MainDeps> = {}): number 
     return 0;
   }
 
+  let config;
+  try {
+    config = loadConfig(deps.readFile, deps.home);
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      deps.error(`envdiff: ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
+
+  // Precedence: an explicit flag beats the config file, which beats the default.
+  const exampleFile = options.example ?? config.example;
+  const ignore = new Set(options.ignore.length > 0 ? options.ignore : config.ignore);
+
   const [fileA, fileB] = options.files ?? ["", ""];
 
   let textA: string;
@@ -52,6 +71,10 @@ export function main(argv: string[], overrides: Partial<MainDeps> = {}): number 
 
   const a = parseEnv(textA, fileA);
   const b = parseEnv(textB, fileB);
+  if (ignore.size > 0) {
+    a.entries = a.entries.filter((entry) => !ignore.has(entry.key));
+    b.entries = b.entries.filter((entry) => !ignore.has(entry.key));
+  }
   const diff = diffEnv(a, b);
 
   const problems: FileProblem[] = [
@@ -64,11 +87,11 @@ export function main(argv: string[], overrides: Partial<MainDeps> = {}): number 
   ];
 
   let example: ExampleReport | null = null;
-  if (options.example) {
+  if (exampleFile) {
     try {
-      example = compareExample(a, b, parseEnv(deps.readFile(options.example), options.example));
+      example = compareExample(a, b, parseEnv(deps.readFile(exampleFile), exampleFile));
     } catch (error) {
-      deps.error(`envdiff: cannot read ${options.example}: ${(error as Error).message}`);
+      deps.error(`envdiff: cannot read ${exampleFile}: ${(error as Error).message}`);
       return 2;
     }
   }

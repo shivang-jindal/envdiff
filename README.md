@@ -21,14 +21,36 @@ Requires Node 24 or newer.
 ## Usage
 
 ```
-envdiff a.env b.env [--example .env.example] [--json]
+envdiff a.env b.env [--example .env.example] [--ignore KEY]... [--json]
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--example <file>` | Also compare both files against a documented example: keys it documents but a file lacks, and keys a file has that it does not document. |
+| `--ignore <KEY>` | Leave `KEY` out of the comparison. Repeatable. When given, it replaces the ignore list from the config file. |
 | `--json` | Machine-readable report. |
 | `--help`, `-h` | Show help. |
+
+### Config file
+
+`~/.envdiffrc.json` sets defaults so you do not retype the same flags:
+
+```json
+{
+  "example": ".env.example",
+  "ignore": ["PATH", "HOME", "npm_config_registry"]
+}
+```
+
+Precedence is **flags > config file > built-in defaults**:
+
+- `--example <file>` wins over `example` in the config; the config wins over
+  no example at all.
+- `--ignore KEY` (one or more) replaces the config's `ignore` list for that
+  run; without the flag the config list applies.
+- Unknown keys and wrong types are an error (exit 2), not silently ignored.
+- Ignored keys are dropped from the comparison, duplicate detection and value
+  validation. Malformed-line problems are still reported.
 
 Exit codes: `0` no differences, `1` differences or problems found, `2` usage
 or read error.

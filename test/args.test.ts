@@ -19,6 +19,16 @@ describe("parseArgs", () => {
     assert.equal(parseArgs(["--json", "a", "b"]).json, true);
   });
 
+  it("collects --ignore values, both forms and repeated", () => {
+    assert.deepEqual(parseArgs(["a", "b"]).ignore, []);
+    assert.deepEqual(parseArgs(["a", "b", "--ignore", "PATH", "--ignore=HOME"]).ignore, ["PATH", "HOME"]);
+  });
+
+  it("rejects --ignore without a key", () => {
+    assert.throws(() => parseArgs(["a", "b", "--ignore"]), /needs a key/);
+    assert.throws(() => parseArgs(["a", "b", "--ignore="]), /needs a key/);
+  });
+
   it("rejects a single file", () => {
     assert.throws(() => parseArgs(["a.env"]), UsageError);
   });
