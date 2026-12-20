@@ -2,11 +2,64 @@
 
 Why does it work on their machine?
 
-Because their `.env` has a key yours does not, your `PORT` is a string where
-theirs is a number, or the same key is defined twice and the last line wins.
+## What it solves
+
+`.env` drift, the kind that produces "works on my machine" and nothing else:
+
+- a key exists in their `.env` and not in yours, so a config is `undefined`
+- `PORT` is a string where theirs is a number
+- the same key is defined twice and the last line wins
+- a value is empty, a `*_URL` is not a URL, a `*_PORT` is not a port
+
 `envdiff` compares two `.env` files, validates the values, and masks anything
 that looks like a secret - so you can paste the output into a chat without
-leaking a token.
+leaking a token. `--sync` then drafts the missing keys into the target file as
+commented placeholders.
+
+## Before / after
+
+Before - a deploy fails with `REDIS_URL is undefined`, and the two files look
+identical at a glance:
+
+```
+$ envdiff dev.env prod.env
+envdiff: dev.env <-> prod.env
+  4 keys in dev.env, 5 keys in prod.env, 4 shared
+
+Only in prod.env (1):
+  REDIS_URL = redis://cache:6379  (prod.env:5)
+```
+
+After - the missing side is known, and the target gets a fill-in template:
+
+```
+$ envdiff prod.env dev.env --sync
+envdiff: prod.env -> dev.env
+Would append 1 key missing from dev.env (dry run, nothing written):
+  # envdiff: keys from prod.env missing here - uncomment and fill in
+  # REDIS_URL=
+Rerun with --sync --write to append them.
+```
+
+```
+$ envdiff prod.env dev.env --sync --write
+envdiff: prod.env -> dev.env
+Appended 1 key as commented placeholders to dev.env. Fill them in and uncomment when you need them.
+```
+
+The placeholder is commented out and empty, so `dev.env` behaves exactly as
+before until a human fills it in - and no secret value is ever copied.
+
+## When to use it
+
+- "Works on my machine": compare your `.env` with a teammate's or with prod.
+- Before onboarding someone: `envdiff .env.example .env --sync` shows what
+  their local file is missing.
+- A deploy broke after a config change and you suspect a typo, a duplicate
+  key or a bad port.
+- You want to share an env comparison in a chat or an issue without leaking
+  tokens.
+- CI wants a machine-readable check: `--json` with exit code 1 on drift.
 
 ## Install
 
@@ -22,14 +75,26 @@ Requires Node 24 or newer.
 
 ```
 envdiff a.env b.env [--example .env.example] [--ignore KEY]... [--json]
+envdiff a.env b.env --sync [--write] [--json]
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--example <file>` | Also compare both files against a documented example: keys it documents but a file lacks, and keys a file has that it does not document. |
 | `--ignore <KEY>` | Leave `KEY` out of the comparison. Repeatable. When given, it replaces the ignore list from the config file. |
-| `--json` | Machine-readable report. |
+| `--sync` | Instead of the diff, plan the keys in `a.env` that `b.env` lacks and print them as commented placeholders. Dry run by default. |
+| `--write` | With `--sync`: actually append the placeholders to `b.env`. |
+| `--json` | Machine-readable report (`--sync`: `{ source, target, missing, block, written }`). |
 | `--help`, `-h` | Show help. |
+
+`--sync` copies key **names**, never values: each placeholder is `# KEY=`
+until you fill it in. The direction is `a.env` -> `b.env`, so
+`envdiff .env.example .env --sync` drafts what `.env` is missing from the
+example. Like every other output, the preview is masked-safe by construction -
+there is nothing to mask because no value is ever printed.
+
+Exit codes with `--sync`: `0` nothing missing (or written), `1` placeholders
+pending in a dry run, `2` usage or I/O error.
 
 ### Config file
 
@@ -53,7 +118,8 @@ Precedence is **flags > config file > built-in defaults**:
   validation. Malformed-line problems are still reported.
 
 Exit codes: `0` no differences, `1` differences or problems found, `2` usage
-or read error.
+or read error. With `--sync`: `0` nothing missing or written, `1` placeholders
+pending in a dry run, `2` usage or I/O error.
 
 ## What it reports
 
@@ -136,6 +202,7 @@ src/
   validate.ts  value checks by key shape
   mask.ts      secret masking with a stable short hash
   report.ts    text and JSON reports
+  sync.ts      --sync plan: missing keys -> commented placeholders
   main.ts      orchestration
   cli.ts       entry point
 test/          node:test suites and real fixture .env files

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { HELP, parseArgs, UsageError } from "./args.ts";
 import { ConfigError, loadConfig } from "./config.ts";
@@ -6,11 +6,13 @@ import { parseEnv } from "./parse.ts";
 import { compareExample, diffEnv } from "./diff.ts";
 import { validateEnv } from "./validate.ts";
 import { buildReport, formatJson, formatText } from "./report.ts";
+import { formatSyncJson, formatSyncText, planSync } from "./sync.ts";
 import type { FileIssue, FileProblem } from "./report.ts";
 import type { ExampleReport } from "./diff.ts";
 
 export interface MainDeps {
   readFile: (file: string) => string;
+  writeFile: (file: string, text: string) => void;
   home: string;
   log: (line: string) => void;
   error: (line: string) => void;
@@ -19,6 +21,7 @@ export interface MainDeps {
 export function main(argv: string[], overrides: Partial<MainDeps> = {}): number {
   const deps: MainDeps = {
     readFile: (file) => readFileSync(file, "utf8"),
+    writeFile: (file, text) => appendFileSync(file, text),
     home: homedir(),
     log: (line) => console.log(line),
     error: (line) => console.error(line),
@@ -76,6 +79,21 @@ export function main(argv: string[], overrides: Partial<MainDeps> = {}): number 
     b.entries = b.entries.filter((entry) => !ignore.has(entry.key));
   }
   const diff = diffEnv(a, b);
+
+  if (options.sync) {
+    const plan = planSync(a, b, textB);
+    if (options.write && plan.missing.length > 0) {
+      try {
+        deps.writeFile(fileB, plan.block);
+        plan.written = true;
+      } catch (error) {
+        deps.error(`envdiff: cannot write ${fileB}: ${(error as Error).message}`);
+        return 2;
+      }
+    }
+    deps.log(options.json ? formatSyncJson(plan) : formatSyncText(plan));
+    return plan.missing.length === 0 || plan.written ? 0 : 1;
+  }
 
   const problems: FileProblem[] = [
     ...a.problems.map((problem) => ({ file: fileA, ...problem })),

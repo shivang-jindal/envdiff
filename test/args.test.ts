@@ -41,6 +41,17 @@ describe("parseArgs", () => {
     assert.throws(() => parseArgs(["a", "b", "--example"]), /needs a file path/);
   });
 
+  it("takes --sync and --write", () => {
+    const options = parseArgs(["a", "b", "--sync", "--write"]);
+    assert.equal(options.sync, true);
+    assert.equal(options.write, true);
+    assert.equal(parseArgs(["a", "b"]).sync, false);
+  });
+
+  it("rejects --write without --sync", () => {
+    assert.throws(() => parseArgs(["a", "b", "--write"]), /only makes sense with --sync/);
+  });
+
   it("rejects unknown options", () => {
     assert.throws(() => parseArgs(["a", "b", "--wat"]), UsageError);
   });

@@ -19,6 +19,15 @@ function harness(overrides: Partial<MainDeps> = {}) {
   return { deps, home, out: () => out.join("\n"), err: () => err.join("\n") };
 }
 
+function envPair(a: string, b: string): { a: string; b: string } {
+  const dir = mkdtempSync(path.join(tmpdir(), "envdiff-sync-"));
+  const fileA = path.join(dir, "a.env");
+  const fileB = path.join(dir, "b.env");
+  writeFileSync(fileA, a);
+  writeFileSync(fileB, b);
+  return { a: fileA, b: fileB };
+}
+
 describe("main", () => {
   it("diffs two env files and exits 1", () => {
     const h = harness();
@@ -127,5 +136,55 @@ describe("main", () => {
     writeFileSync(configPath(h.home), "{broken");
     assert.equal(main([fixture("dev.env"), fixture("prod.env")], h.deps), 2);
     assert.match(h.err(), /not valid JSON/);
+  });
+
+  it("previews --sync without writing (dry run is the default)", () => {
+    const files = envPair("PORT=3000\nAPI_KEY=sk-local-secret\n", "PORT=8080\n");
+    const writes: Array<[string, string]> = [];
+    const h = harness({ writeFile: (file, text) => writes.push([file, text]) });
+    assert.equal(main([files.a, files.b, "--sync"], h.deps), 1);
+    assert.match(h.out(), /Would append 1 key/);
+    assert.match(h.out(), /# API_KEY=/);
+    assert.equal(writes.length, 0);
+  });
+
+  it("appends the placeholders with --sync --write", () => {
+    const files = envPair("PORT=3000\nAPI_KEY=sk-local-secret\n", "PORT=8080\n");
+    const writes: Array<[string, string]> = [];
+    const h = harness({ writeFile: (file, text) => writes.push([file, text]) });
+    assert.equal(main([files.a, files.b, "--sync", "--write"], h.deps), 0);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][0], files.b);
+    assert.match(writes[0][1], /# API_KEY=/);
+    assert.ok(!writes[0][1].includes("sk-local-secret"));
+    assert.match(h.out(), /Appended 1 key/);
+  });
+
+  it("exits 0 from --sync when nothing is missing", () => {
+    const files = envPair("PORT=3000\n", "PORT=8080\n");
+    const h = harness();
+    assert.equal(main([files.a, files.b, "--sync"], h.deps), 0);
+    assert.match(h.out(), /Nothing to sync/);
+  });
+
+  it("emits the --sync plan as JSON", () => {
+    const files = envPair("PORT=3000\nAPI_KEY=sk-local-secret\n", "PORT=8080\n");
+    const h = harness();
+    assert.equal(main([files.a, files.b, "--sync", "--json"], h.deps), 1);
+    const report = JSON.parse(h.out());
+    assert.deepEqual(report.missing, ["API_KEY"]);
+    assert.equal(report.written, false);
+    assert.ok(!h.out().includes("sk-local-secret"));
+  });
+
+  it("exits 2 when --sync --write cannot write", () => {
+    const files = envPair("A=1\n", "");
+    const h = harness({
+      writeFile: () => {
+        throw new Error("EACCES: permission denied");
+      },
+    });
+    assert.equal(main([files.a, files.b, "--sync", "--write"], h.deps), 2);
+    assert.match(h.err(), /cannot write/);
   });
 });
